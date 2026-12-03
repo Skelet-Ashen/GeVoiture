@@ -1,89 +1,129 @@
 extends CharacterBody3D
 
-@export_group("Vitesse & Inertie")
-@export var max_speed := 18.0
-@export var reverse_max_speed := 8.0
-@export var accel := 26.0
-@export var coast_drag := 4.5        # Inertie quand on lâche l'accélérateur
-@export var brake_force := 38.0
+@export_group("Déplacement & Élan")
+@export var push_accel := 14.0          # Poussée vers l'avant (ui_up)
+@export var max_speed := 22.0           # Vitesse max en poussant
+@export var glide_drag := 1.2           # Très faible frottement au sol : garde la vitesse
+@export var brake_force := 26.0         # Freinage au sol (ui_down ou ui_accept / Espace)
 
-@export_group("Direction & Glisse")
-@export var turn_speed := 2.4
-@export var turn_smooth := 14.0
-@export var lateral_grip := 10      # Plus bas = plus de glisse / drift
-@export var drift_grip := 1.6        # Grip réduit avec le frein à main (ui_accept / Espace)
-@export var pivot_offset_z := 4.5   # Distance en arrière du nez (0,0,0) vers le centre de la voiture
+@export_group("Tremplins & Physique en l'air")
+@export var ramp_launch_mult := 1.25    # Multiplicateur de poussée verticale en sortie de rampe
+@export var air_horiz_drag := 18.0      # Forte perte de vitesse horizontale en l'air
+@export var air_vert_drag := 0.2        # Très faible perte de vitesse verticale en l'air
+@export var air_gravity_mult := 0.45    # Gravité réduite en l'air
+@export var max_fall_speed := 25.0      # Vitesse max de chute
 
-@export_group("Boost")
-@export var boost_multiplier := 1.45 # Touche Shift (ui_focus_next ou action custom "boost")
-@export var boost_accel := 42.0
+@export_group("Rotation (axe Y)")
+@export var spin_speed := 3.2           # Vitesse de rotation sur elle-même (rad/s)
+@export var spin_smooth := 10.0         # Douceur de démarrage/arrêt de la rotation
 
-var _current_turn_rate := 0.0
-var _forward_speed := 0.0
-var _lateral_speed := 0.0
+@export_group("Réseau")
+@export var net_send_interval := 0.05   # Envoi ~20 fois/sec
+
+var speed: float = 0.0
+var horiz_speed: float = 0.0
+
+var _current_spin := 0.0
+var _was_on_floor := false
+var _last_floor_normal := Vector3.UP
+var _net_timer := 0.0
+var _target_pos := Vector3.ZERO
+var _target_rot_y := 0.0
+
+@onready var _camera: Camera3D = get_node_or_null("Camera3D")
+
+func _ready() -> void:
+	if _camera != null:
+		_camera.current = is_multiplayer_authority()
+	_target_pos = global_position
+	_target_rot_y = rotation.y
 
 func _physics_process(delta: float) -> void:
-	if not is_on_floor():
-		velocity += get_gravity() * delta
+	if not is_multiplayer_authority():
+		# Interpolation fluide pour les autres luges
+		global_position = global_position.lerp(_target_pos, clampf(delta * 15.0, 0.0, 1.0))
+		rotation.y = lerp_angle(rotation.y, _target_rot_y, clampf(delta * 15.0, 0.0, 1.0))
+		speed = 0.0
+		horiz_speed = 0.0
+		return
 
-	var steer := Input.get_axis("ui_left", "ui_right")
-	var throttle := Input.get_axis("ui_up", "ui_down") # -1 = avancer, +1 = reculer
-	var is_drifting := Input.is_action_pressed("ui_accept") # Espace par défaut
-	var is_boosting := Input.is_action_pressed("ui_focus_next") and throttle < 0.0
+	var steer: float = Input.get_axis("ui_left", "ui_right")
+	var push_input: float = Input.get_axis("ui_up", "ui_down") # -1 = avancer, +1 = freiner
+	var is_braking: bool = push_input > 0.0 or Input.is_action_pressed("ui_accept")
 
-	var forward_dir := -transform.basis.z
-	var right_dir := transform.basis.x
+	# 1. Rotation sur l'axe vertical (Y)
+	var target_spin: float = -steer * spin_speed
+	_current_spin = move_toward(_current_spin, target_spin, spin_smooth * delta)
+	rotate_y(_current_spin * delta)
 
-	# 1. Vitesse avant / arrière avec inertie
-	var active_max_speed := max_speed * (boost_multiplier if is_boosting else 1.0)
-	if throttle < 0.0:
-		var rate := boost_accel if is_boosting else accel
-		_forward_speed = move_toward(_forward_speed, active_max_speed, rate * delta)
-	elif throttle > 0.0:
-		# Si on avance vite, appuyer sur arrière freine d'abord
-		if _forward_speed > 0.5:
-			_forward_speed = move_toward(_forward_speed, 0.0, brake_force * delta)
+	# 2. Vitesse horizontale actuelle
+	var horiz_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+	var forward_dir: Vector3 = -transform.basis.z
+	forward_dir.y = 0.0
+	forward_dir = forward_dir.normalized()
+
+	# 3. Poussée et freinage au sol vs forte traînée horizontale en l'air
+	if is_on_floor():
+		if push_input < 0.0:
+			var push_strength: float = -push_input * push_accel
+			horiz_vel += forward_dir * push_strength * delta
+			if horiz_vel.length() > max_speed:
+				horiz_vel = horiz_vel.normalized() * max_speed
+
+		if is_braking:
+			var s: float = horiz_vel.length()
+			var new_s: float = maxf(s - brake_force * delta, 0.0)
+			horiz_vel = horiz_vel.normalized() * new_s if s > 0.001 else Vector3.ZERO
 		else:
-			_forward_speed = move_toward(_forward_speed, -reverse_max_speed, accel * delta)
+			horiz_vel = horiz_vel.move_toward(Vector3.ZERO, glide_drag * delta)
 	else:
-		# Inertie en roue libre
-		_forward_speed = move_toward(_forward_speed, 0.0, coast_drag * delta)
+		horiz_vel = horiz_vel.move_toward(Vector3.ZERO, air_horiz_drag * delta)
 
-	# 2. Rotation uniquement quand la voiture bouge (et inversée en marche arrière)
-	var speed_ratio := clampf(abs(_forward_speed) / 4.0, 0.0, 1.0)
-	var target_turn := 0.0
-	if abs(throttle) > 0.0 or abs(_forward_speed) > 0.3:
-		var reverse_sign := -1.0 if _forward_speed < -0.1 else 1.0
-		var drift_turn_bonus := 1.25 if is_drifting else 1.0
-		target_turn = -steer * turn_speed * drift_turn_bonus * reverse_sign * speed_ratio
+	# 4. Gestion sol / décollage tremplin / gravité et faible perte verticale en l'air
+	if is_on_floor():
+		_was_on_floor = true
+		_last_floor_normal = get_floor_normal()
+		var slope_up_speed: float = _compute_ramp_vertical_speed(horiz_vel, _last_floor_normal)
+		velocity.y = maxf(slope_up_speed, -1.0)
+	else:
+		if _was_on_floor:
+			_was_on_floor = false
+			var launch_vy: float = _compute_ramp_vertical_speed(horiz_vel, _last_floor_normal)
+			if launch_vy > 0.5:
+				velocity.y = launch_vy * ramp_launch_mult
 
-	_current_turn_rate = move_toward(_current_turn_rate, target_turn, turn_smooth * delta)
-	var angle_step := _current_turn_rate * delta
+		velocity.y = move_toward(velocity.y, 0.0, air_vert_drag * delta)
+		velocity.y += (get_gravity().y * air_gravity_mult) * delta
+		velocity.y = maxf(velocity.y, -max_fall_speed)
 
-	# 3. Rotation autour du centre de la voiture (décalé de +Z depuis le nez en 0,0,0)
-	if abs(angle_step) > 0.0:
-		var pivot_world := to_global(Vector3(0.0, 0.0, pivot_offset_z))
-		var offset_from_pivot := global_position - pivot_world
-		offset_from_pivot = offset_from_pivot.rotated(Vector3.UP, angle_step)
-		rotate_y(angle_step)
-		global_position = pivot_world + offset_from_pivot
-
-	# 4. Glisse latérale : amortissement plus net pour éviter de "patiner" indéfiniment sur le côté
-	var current_horiz_vel: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-	var grip: float = drift_grip if is_drifting else lateral_grip
-
-	# On part de la vitesse latérale actuelle et on la réduit fortement vers 0
-	var lat_now: float = float(current_horiz_vel.dot(right_dir))
-	var lat_damping: float = grip * 4.5 if not is_drifting else grip * 2.0
-	_lateral_speed = move_toward(lat_now, 0.0, lat_damping * delta)
-
-	# Recompose la vélocité finale
-	var final_horiz: Vector3 = (forward_dir * _forward_speed) + (right_dir * _lateral_speed)
-	velocity.x = final_horiz.x
-	velocity.z = final_horiz.z
+	velocity.x = horiz_vel.x
+	velocity.z = horiz_vel.z
 
 	move_and_slide()
 
-	# Resynchronise uniquement la vitesse avant après collision (évite de réinjecter de la glisse latérale)
-	var post_horiz: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-	_forward_speed = float(post_horiz.dot(forward_dir))
+	speed = velocity.length()
+	horiz_speed = Vector3(velocity.x, 0.0, velocity.z).length()
+
+	# Envoi périodique de la position/rotation aux autres joueurs
+	if multiplayer.has_multiplayer_peer() and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_net_timer += delta
+		if _net_timer >= net_send_interval:
+			_net_timer = 0.0
+			_sync_transform.rpc(global_position, rotation.y)
+
+@rpc("any_peer", "unreliable")
+func _sync_transform(pos: Vector3, rot_y: float) -> void:
+	if is_multiplayer_authority():
+		return
+	_target_pos = pos
+	_target_rot_y = rot_y
+
+func _compute_ramp_vertical_speed(horiz_vel: Vector3, floor_normal: Vector3) -> float:
+	if floor_normal.y >= 0.99 or floor_normal.y <= 0.1:
+		return 0.0
+	var uphill_dir: Vector3 = Vector3(-floor_normal.x, 0.0, -floor_normal.z).normalized()
+	var speed_up_ramp: float = horiz_vel.dot(uphill_dir)
+	if speed_up_ramp <= 0.0:
+		return 0.0
+	var slope_ratio: float = sqrt(maxf(1.0 - floor_normal.y * floor_normal.y, 0.0)) / floor_normal.y
+	return speed_up_ramp * slope_ratio

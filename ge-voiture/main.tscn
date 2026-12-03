@@ -1,5 +1,6 @@
 [gd_scene format=3 uid="uid://cchehrtd74rwc"]
 
+[ext_resource type="Script" uid="uid://ducgkkohnnj7q" path="res://main.gd" id="1_h2yge"]
 [ext_resource type="PackedScene" uid="uid://dgd5op73nuhd6" path="res://voiture.tscn" id="1_ig7tw"]
 [ext_resource type="Texture2D" uid="uid://hagc4lou7r4h" path="res://texture/herbe.png" id="2_0xm2m"]
 
@@ -12,6 +13,15 @@ size = Vector2(1000, 1000)
 albedo_texture = ExtResource("2_0xm2m")
 uv1_scale = Vector3(5000, 5000, 5000)
 texture_filter = 5
+
+[sub_resource type="ConvexPolygonShape3D" id="ConvexPolygonShape3D_0xm2m"]
+points = PackedVector3Array(2.5, 0, 0.5, 2.5, 0, -0.5, -2.5, 0, 0.5, -2.5, 0, -0.5, 0, 0.5, 0.5, 0, 0.5, -0.5)
+
+[sub_resource type="PrismMesh" id="PrismMesh_h2yge"]
+size = Vector3(5, 0.5, 1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0xm2m"]
+albedo_color = Color(0, 1, 1, 1)
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ig7tw"]
 
@@ -31,6 +41,7 @@ fog_enabled = true
 [sub_resource type="Compositor" id="Compositor_h2yge"]
 
 [node name="Node" type="Node" unique_id=434634671]
+script = ExtResource("1_h2yge")
 
 [node name="Node2D" parent="." unique_id=1014240516 instance=ExtResource("1_ig7tw")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.0695437, 1.1920929e-07, -1.1667495)
@@ -44,6 +55,17 @@ shape = SubResource("WorldBoundaryShape3D_0xm2m")
 transform = Transform3D(15.752862, 0, 0, 0, 1, 0, 0, 0, -11.436258, 0, 0, 0)
 mesh = SubResource("PlaneMesh_ig7tw")
 surface_material_override/0 = SubResource("StandardMaterial3D_h2yge")
+
+[node name="StaticBody3D2" type="StaticBody3D" parent="." unique_id=174683684]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 6.265, 0, 0, 6.0096893)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D2" unique_id=797735817]
+shape = SubResource("ConvexPolygonShape3D_0xm2m")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D2" unique_id=1630984674]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
+mesh = SubResource("PrismMesh_h2yge")
+surface_material_override/0 = SubResource("StandardMaterial3D_0xm2m")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1262474432]
 environment = SubResource("Environment_ig7tw")
