@@ -1,0 +1,55 @@
+[gd_scene format=3 uid="uid://cchehrtd74rwc"]
+
+[ext_resource type="PackedScene" uid="uid://dgd5op73nuhd6" path="res://voiture.tscn" id="1_ig7tw"]
+[ext_resource type="Texture2D" uid="uid://hagc4lou7r4h" path="res://texture/herbe.png" id="2_0xm2m"]
+
+[sub_resource type="WorldBoundaryShape3D" id="WorldBoundaryShape3D_0xm2m"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_ig7tw"]
+size = Vector2(1000, 1000)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_h2yge"]
+albedo_texture = ExtResource("2_0xm2m")
+uv1_scale = Vector3(5000, 5000, 5000)
+texture_filter = 5
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_ig7tw"]
+
+[sub_resource type="Sky" id="Sky_0xm2m"]
+sky_material = SubResource("ProceduralSkyMaterial_ig7tw")
+radiance_size = 0
+
+[sub_resource type="Environment" id="Environment_ig7tw"]
+sky = SubResource("Sky_0xm2m")
+ambient_light_source = 3
+ambient_light_color = Color(1, 1, 0.8235294, 1)
+reflected_light_source = 2
+fog_enabled = true
+
+[sub_resource type="CameraAttributesPhysical" id="CameraAttributesPhysical_0xm2m"]
+
+[sub_resource type="Compositor" id="Compositor_h2yge"]
+
+[node name="Node" type="Node" unique_id=434634671]
+
+[node name="Node2D" parent="." unique_id=1014240516 instance=ExtResource("1_ig7tw")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.0695437, 1.1920929e-07, -1.1667495)
+
+[node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=63980695]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="StaticBody3D" unique_id=897368703]
+shape = SubResource("WorldBoundaryShape3D_0xm2m")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D" unique_id=1116935460]
+transform = Transform3D(15.752862, 0, 0, 0, 1, 0, 0, 0, -11.436258, 0, 0, 0)
+mesh = SubResource("PlaneMesh_ig7tw")
+surface_material_override/0 = SubResource("StandardMaterial3D_h2yge")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1262474432]
+environment = SubResource("Environment_ig7tw")
+camera_attributes = SubResource("CameraAttributesPhysical_0xm2m")
+compositor = SubResource("Compositor_h2yge")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="WorldEnvironment" unique_id=961225556]
+transform = Transform3D(1, 0, 0, 0, 0.53476536, 0.8450006, 0, -0.8450006, 0.53476536, 0, 5.6780086, 0)
+shadow_enabled = true
